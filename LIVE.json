@@ -108,11 +108,11 @@
     }
   },
   "lagis-desktop": {
-    "version": "1.11.0",
-    "tag": "lagis-desktop/v1.11.0",
-    "date": "2026-12-02T09:23:54Z",
+    "version": "1.11.1",
+    "tag": "lagis-desktop/v1.11.1",
+    "date": "2026-12-02T11:19:20Z",
     "sources": {
-      "carma": "656b3d7cddea58393e390727fb691f1fe15baad2",
+      "carma": "e8b4d6ddeaad063c7f748c4415037c73160ee9f9",
       "carma-wuppertal-collab": "cb1392fc594b6ee71a6637cf49296381f870439a"
     }
   },
