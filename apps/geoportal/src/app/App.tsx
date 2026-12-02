@@ -72,6 +72,7 @@ import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useLayerLaunchedAddons } from "./hooks/useLayerLaunchedAddons";
 import { withFlowFieldRasterCache } from "./helper/flow-field-raster-cache";
 import { withTimeSliderFrameCache } from "./helper/time-slider-frame-cache";
+import { useSharedMeasurements2dImport } from "./helper/shared-measurements";
 import { useMeasurementLayerButton } from "./hooks/useMeasurementLayerButton";
 import { useShadowSimulationLayerButton } from "./hooks/useShadowSimulationLayerButton";
 import { useModelCollectionLayerButton } from "./hooks/useModelCollectionLayerButton";
@@ -119,8 +120,12 @@ const MEASUREMENTS_BASE_CONFIG = {
   infoBoxHeaderColor: COLORS_HEX.ACCENT_MEASUREMENTS,
   snappingEnabled: false,
   snappingOnUpdate: false,
-  localStorageKey: "@" + APP_KEY + ".app.measurements",
+  localStorageKey: "@" + (STORE_APP_KEY || APP_KEY) + ".app.measurements",
 };
+
+/** the MapLibre 2D measurements, per appKey namespace like the layer state */
+const LIBRE_MEASUREMENTS_STORAGE_KEY =
+  (STORE_APP_KEY || APP_KEY) + ":libreMeasurements";
 
 const VIEW_STATE_HASH_CODEC_OPTIONS: ShareableViewStateHashCodecOptions = {
   defaultFovDeg: DEFAULT_CAMERA_FOV_DEG,
@@ -172,11 +177,17 @@ function MeasurementsWrapper({
       setModeExternal={setModeExternal}
       config={config}
     >
-      <LibreMeasurementsProvider storageKey="geoportal:libreMeasurements">
+      <LibreMeasurementsProvider storageKey={LIBRE_MEASUREMENTS_STORAGE_KEY}>
+        <SharedMeasurements2dImport />
         {children}
       </LibreMeasurementsProvider>
     </MapMeasurementsProvider>
   );
+}
+
+function SharedMeasurements2dImport() {
+  useSharedMeasurements2dImport();
+  return null;
 }
 
 function MeasurementLayerSyncInner() {

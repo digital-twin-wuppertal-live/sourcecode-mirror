@@ -10,9 +10,9 @@ import meinStandpunktMarkerMitKompass from "../stadtplan/assets/MeinStandpunktMa
 import meinStandpunktMarkerDoppel from "../stadtplan/assets/meinStandpunktMarkerDoppel.jpg";
 import {
   MeinStandortText,
-  StadtplanTagNachtText,
+  VektorStadtplanTagNachtText,
   OpenStreetMapText, 
-  LuftbildkarteText,
+  VektorLuftbildkarteText,
   InKartePositionierenText,
 } from "../commons";
 import FuzzySearchParagraph from "../commons/FuzzySearchParagraph";
@@ -75,9 +75,9 @@ export const KompaktanleitungSection = ({
                         </p>
 
                         <ul>
-                          <StadtplanTagNachtText />
+                          <VektorStadtplanTagNachtText />
                           <OpenStreetMapText />
-                          <LuftbildkarteText />
+                          <VektorLuftbildkarteText />
                         </ul>
                       </div>
                     ),

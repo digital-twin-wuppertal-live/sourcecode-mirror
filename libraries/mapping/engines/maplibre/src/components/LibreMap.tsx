@@ -27,7 +27,6 @@ import type {
   ThreePerfData,
 } from "@carma-mapping/engines/threejs";
 import { FeatureCollectionContext } from "react-cismap/contexts/FeatureCollectionContextProvider";
-import PhotoLightBox from "react-cismap/topicmaps/PhotoLightbox";
 import { TopicMapStylingContext } from "react-cismap/contexts/TopicMapStylingContextProvider";
 import "../styles/map.css";
 import {
@@ -43,6 +42,7 @@ import {
   createNonTiledImageSource,
   createNonTiledMetadata,
 } from "../utils/nonTiledWms";
+import { attachTerrainZoomBoundaryRefresh } from "../lib/runtime/integrations/terrain-zoom-boundary-rtt";
 import {
   DEFAULT_MAX_PITCH,
   setCameraRestrictionBase,
@@ -101,6 +101,7 @@ import { ThreeLayerManager } from "./ThreeLayerManager";
 import { getGenericThreeLayers as get3dLayers } from "../lib/runtime/integrations/generic-three-layer-registry";
 import { getTiles3dPickTargets } from "../lib/runtime/integrations/tiles3d-pick-registry";
 import { installTerrainOverscaledDemKeeper } from "../lib/runtime/integrations/terrain-overscaled-dem-keeper";
+import { rescueJitteryTaps } from "@carma-commons/dom/window";
 import { SHARED_SCENE_LAYER_ID } from "../lib/runtime/integrations/shared-three-scene-registry";
 import { synthesizeTiles3dSourceFeature } from "../utils/tiles3dSelection";
 import {
@@ -108,6 +109,13 @@ import {
   withTilesetColorCorrection,
 } from "./Tiles3dLayerManager";
 import type { Tiles3dConfig } from "./Tiles3dLayerManager";
+import { PointCloudLayerManager } from "./PointCloudLayerManager";
+import { PointCloudElevatedSymbolsManager } from "./PointCloudElevatedSymbolsManager";
+import {
+  POINTCLOUD_RENDER_MODE,
+  readPointCloudLayerConfig,
+  type PointCloudLayerConfig,
+} from "../lib/core/pointcloud-style-config";
 import { SharedThreeTilesLayerManager } from "./SharedThreeTilesLayerManager";
 import {
   THREE_TILES_LAYER_TYPE,
@@ -153,6 +161,10 @@ export interface VectorStyle {
    *  may share one id, e.g. a background spec expanding into named layers. */
   carmaLayerId?: string;
   opacity?: number;
+  /** Id of the base raster layer this sub-style is drawn beneath. Set for a
+   *  vector background that is listed before a raster background in the layer
+   *  spec; without it the sub-style is drawn above every base layer. */
+  beneathBaseLayerId?: string;
   /** animate opacity changes, see OpacityTransition; omitted keeps the default */
   opacityTransition?: OpacityTransition;
   infoboxMapping?: string[];
@@ -172,6 +184,9 @@ export interface VectorStyle {
    *  the filter buttons as `filter:<layerPattern>:<key>`. Names the style
    *  does not declare are ignored. */
   userGlobalState?: Record<string, unknown>;
+  /** Restricts `userFilter` to style layers whose id contains this string
+   *  (the filterConfig's layerPattern). Omitted applies it to every layer. */
+  userFilterLayerPattern?: string;
   /** Optional pure transform applied to the freshly fetched/cloned stylesheet
    *  before it is merged into the composite style. Used to bake in features
    *  like dynamic styling selections so the merged map reflects them on the
@@ -272,6 +287,12 @@ export interface LibreMapProps {
    * null: a standalone tileset then sits on this instead of the page.
    */
   backgroundColor?: string;
+  /**
+   * Colour behind the WebGL canvas, shown where no tile or layer has drawn
+   * yet. Without it the page colour shows through while tiles load. Set on
+   * the map container, so changing it does not rebuild the style.
+   */
+  canvasColor?: string;
   layers?: LibreLayer[];
   setLibreMap?: (map: maplibregl.Map) => void;
   onProgressUpdate?: (progress: { current: number; total: number }) => void;
@@ -567,6 +588,7 @@ const toInfoboxFeature = <T extends { properties?: unknown }>(feature: T) => {
 export const LibreMap = ({
   backgroundLayers,
   backgroundColor,
+  canvasColor,
   layers,
   setLibreMap,
   onProgressUpdate,
@@ -620,6 +642,7 @@ export const LibreMap = ({
   );
   const hidingManagerRef = useRef<HidingForwardingManager | null>(null);
   const detachNonTiledRef = useRef<(() => void) | null>(null);
+  const detachTerrainZoomRef = useRef<(() => void) | null>(null);
   const selectedFeaturesRef = useRef<
     Set<{
       source: string;
@@ -654,6 +677,9 @@ export const LibreMap = ({
   const [mountedMap, setMountedMap] = useState<maplibregl.Map | null>(null);
   const [detectedTiles3dConfigs, setDetectedTiles3dConfigs] = useState<
     Array<Tiles3dConfig & { layerOpacity: number }>
+  >([]);
+  const [detectedPointCloudConfigs, setDetectedPointCloudConfigs] = useState<
+    PointCloudLayerConfig[]
   >([]);
   const renderedTiles3dConfigs = useMemo(
     () =>
@@ -932,7 +958,11 @@ export const LibreMap = ({
     const sources: Record<string, any> = {
       ...createTerrainSources(WUPPERTAL_CONFIG),
     };
-    const vectorBgLayers: LibreLayer[] = [];
+    const pendingVectorBgs: Array<{
+      index: number;
+      layer: { type: "vector" } & VectorStyle;
+    }> = [];
+    const rasterSpecs: Array<{ index: number; id: string }> = [];
     const styleLayers: any[] = [];
 
     layerSpecs.forEach((spec, index) => {
@@ -948,11 +978,14 @@ export const LibreMap = ({
 
       // Vector backgrounds get handled as libreLayers (prepended before data layers)
       if (layerConfig.type === "vector") {
-        vectorBgLayers.push({
-          type: "vector",
-          name: `bg-${layerName}`,
-          style: layerConfig.style,
-          opacity,
+        pendingVectorBgs.push({
+          index,
+          layer: {
+            type: "vector",
+            name: `bg-${layerName}`,
+            style: layerConfig.style,
+            opacity,
+          },
         });
         return;
       }
@@ -1001,6 +1034,7 @@ export const LibreMap = ({
       }
 
       // Add layer
+      rasterSpecs.push({ index, id: layerId });
       styleLayers.push({
         id: layerId,
         type: "raster",
@@ -1009,6 +1043,15 @@ export const LibreMap = ({
         ...(nonTiledMetadata ? { metadata: nonTiledMetadata } : {}),
       });
     });
+
+    // A vector background sits beneath the first raster background listed after
+    // it, so the order of the layer spec decides the stacking.
+    const vectorBgLayers: LibreLayer[] = pendingVectorBgs.map(
+      ({ index, layer }) => {
+        const beneath = rasterSpecs.find((raster) => raster.index > index);
+        return beneath ? { ...layer, beneathBaseLayerId: beneath.id } : layer;
+      }
+    );
 
     // If only vector backgrounds and no raster layers, use an empty style
     // so the vector background becomes the sole base layer
@@ -1197,6 +1240,9 @@ export const LibreMap = ({
       // wraps MapLibre's private DEM lookup; maplibre-gl on disk is unchanged.
       // Recheck after a MapLibre upgrade.
       installTerrainOverscaledDemKeeper(mapInstance);
+      // Page-wide and idempotent, see rescue-jittery-taps.ts: iOS drops clicks of
+      // jittery pen taps (map, gazetteer list, ...). Installed here so every map app gets it.
+      rescueJitteryTaps();
       setLibreMap?.(mapInstance);
       setContextMap(mapInstance);
       setMountedMap(mapInstance);
@@ -1221,6 +1267,11 @@ export const LibreMap = ({
         if (logErrors) {
           console.error("[MAPLIBRE] full event", e);
         }
+      });
+
+      mapInstance.on(MAPLIBRE_EVENT.TERRAIN, () => {
+        delete (mapInstance as unknown as { _requestedCameraState?: unknown })
+          ._requestedCameraState;
       });
 
       mapInstance.on("click", async (e) => {
@@ -1827,6 +1878,9 @@ export const LibreMap = ({
       hidingManagerRef.current = new HidingForwardingManager(mapInstance);
 
       detachNonTiledRef.current = attachNonTiledWmsUpdater(mapInstance);
+      // zoom bands (minzoom/maxzoom, zoom steps) would stay stale on terrain
+      detachTerrainZoomRef.current =
+        attachTerrainZoomBoundaryRefresh(mapInstance);
 
       mapInstance.on("move", () => {
         if (layers?.find((layer) => layer.type === "vector")) {
@@ -1843,6 +1897,8 @@ export const LibreMap = ({
       hidingManagerRef.current = null;
       detachNonTiledRef.current?.();
       detachNonTiledRef.current = null;
+      detachTerrainZoomRef.current?.();
+      detachTerrainZoomRef.current = null;
       if (map.current) {
         map.current.remove();
         map.current = null;
@@ -2028,6 +2084,9 @@ export const LibreMap = ({
             const tiles3dConfigs: Array<
               Tiles3dConfig & { layerOpacity: number }
             > = [];
+            // Point clouds hang on a carrier layer the same way, see
+            // readPointCloudLayerConfig.
+            const pointCloudConfigs: PointCloudLayerConfig[] = [];
 
             // What opacity the host asked of each source's layer. A three.js
             // layer has no paint properties, so the layer bar's slider cannot
@@ -2054,6 +2113,20 @@ export const LibreMap = ({
             for (const layer of style.layers ?? []) {
               const meta = (layer as any).metadata?.carmaConf?.["3d"];
               if (!meta) continue;
+
+              if (meta.renderMode === POINTCLOUD_RENDER_MODE) {
+                const pointCloud = readPointCloudLayerConfig(layer);
+                if (
+                  pointCloud &&
+                  !pointCloudConfigs.some(
+                    (existing) =>
+                      existing.pointcloud.url === pointCloud.pointcloud.url
+                  )
+                ) {
+                  pointCloudConfigs.push(pointCloud);
+                }
+                continue;
+              }
 
               if (meta.renderMode === "tiles3d") {
                 if (
@@ -2139,6 +2212,16 @@ export const LibreMap = ({
               );
               return [...tiles3dConfigs, ...leaving];
             });
+            // Point clouds leave the same way, after the restored style.
+            setDetectedPointCloudConfigs((previous) => {
+              const leaving = previous.filter(
+                (config) =>
+                  !pointCloudConfigs.some(
+                    (next) => next.pointcloud.url === config.pointcloud.url
+                  )
+              );
+              return [...pointCloudConfigs, ...leaving];
+            });
             // Register once per composition, never from a React state updater.
             cancelTilesetRemoval?.();
             if (map.current) {
@@ -2148,6 +2231,13 @@ export const LibreMap = ({
                   current.filter((config) =>
                     tiles3dConfigs.some(
                       (next) => next.tilesetUrl === config.tilesetUrl
+                    )
+                  )
+                );
+                setDetectedPointCloudConfigs((current) =>
+                  current.filter((config) =>
+                    pointCloudConfigs.some(
+                      (next) => next.pointcloud.url === config.pointcloud.url
                     )
                   )
                 );
@@ -2757,13 +2847,16 @@ export const LibreMap = ({
               version: "0.1.0",
             }}
           />
-          <PhotoLightBox />
           <LibreMapSelectionContent map={map.current} />
         </>
       )}
 
       <div className="map-wrap">
-        <div ref={mapContainer} className="map" />
+        <div
+          ref={mapContainer}
+          className="map"
+          style={canvasColor ? { backgroundColor: canvasColor } : undefined}
+        />
       </div>
 
       {/* Auto-detect carma3d configs from style metadata + explicit layer props */}
@@ -2784,6 +2877,16 @@ export const LibreMap = ({
           layerOpacity={config.layerOpacity}
         />
       ))}
+      {/* Point clouds named by a style's own metadata, see PointCloudLayerManager */}
+      {detectedPointCloudConfigs.map((config) => (
+        <PointCloudLayerManager key={config.pointcloud.url} config={config} />
+      ))}
+      {/* Symbol layers lifted onto a visible point cloud, see PointCloudElevatedSymbolsManager */}
+      {detectedPointCloudConfigs.length > 0 && (
+        <PointCloudElevatedSymbolsManager
+          pointClouds={detectedPointCloudConfigs}
+        />
+      )}
       <SharedThreeTilesLayerManager layers={threeTilesLayers} />
     </>
   );

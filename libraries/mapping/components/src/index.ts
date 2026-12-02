@@ -7,6 +7,8 @@ export {
   extractLayerInfo,
   getDynamicStylingOptionsConfigs,
   getDynamicStylingSelections,
+  getDynamicStylingFilterDisabledHint,
+  getDynamicStylingControlDisabledHint,
   getLastAppliedSelection,
   setLastAppliedSelection,
   type DynamicStylingControlProps,
@@ -103,3 +105,10 @@ export {
 export { applyStoredPoiFilter } from "./lib/components/poiFilterUtils";
 
 export { PieChart } from "./lib/components/PieChart";
+
+export {
+  StationLine,
+  useMediaQuery,
+  type StationLineProps,
+  type StationLineStop,
+} from "./lib/components/StationLine/StationLine";

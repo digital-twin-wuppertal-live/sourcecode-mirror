@@ -67,7 +67,6 @@ import { useComparingLayerButton } from "../../hooks/useComparingLayerButton";
 import { useTimeSliderLayerButton } from "../../hooks/useTimeSliderLayerButton";
 import { useFlowFieldLayerButton } from "../../hooks/useFlowFieldLayerButton";
 import { useVehicleAnimationLayerButton } from "../../hooks/useVehicleAnimationLayerButton";
-import { useVehicleAnimationInfoBox } from "../../hooks/useVehicleAnimationInfoBox";
 import { useFloodLayerButton } from "../../hooks/useFloodLayerButton";
 import { useTrafficAnimationLayerButton } from "../../hooks/useTrafficAnimationLayerButton";
 import { useSpotHighlightsLayerButton } from "../../hooks/useSpotHighlightsLayerButton";
@@ -89,8 +88,6 @@ const LayerWrapper = () => {
   useTimeSliderLayerButton();
   useFlowFieldLayerButton();
   useVehicleAnimationLayerButton();
-  // a clicked vehicle shows up in the feature info box
-  useVehicleAnimationInfoBox();
   useFloodLayerButton();
   useTrafficAnimationLayerButton();
   useSpotHighlightsLayerButton();
@@ -173,7 +170,8 @@ const LayerWrapper = () => {
   };
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 2 } })
+    // 8px: pen taps (Apple Pencil) jitter past 2px, start a drag and lose the click
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
   );
   const handleDragStart = useCallback(() => {
     setIsDragging(true);
@@ -307,7 +305,8 @@ const LayerWrapper = () => {
         </div>
       </DndContext>
 
-      {size.width >= 640 && <InteractionView isDragging={isDragging} />}
+      {/* also on narrow screens: addons open their toolbar here without a row button to click */}
+      <InteractionView isDragging={isDragging} />
       {isSecondaryViewOpen && <SecondaryView />}
     </>
   );

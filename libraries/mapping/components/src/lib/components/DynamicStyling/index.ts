@@ -6,6 +6,8 @@ export type { DynamicStylingResult } from "./applyDynamicStyling";
 export {
   getDynamicStylingOptionsConfigs,
   getDynamicStylingSelections,
+  getDynamicStylingFilterDisabledHint,
+  getDynamicStylingControlDisabledHint,
   applyDynamicStylingToStylesheet,
   extractLayerInfo,
   extractCarmaConf,
