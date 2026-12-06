@@ -180,12 +180,12 @@
     }
   },
   "vorhabenkarte": {
-    "version": "1.1.0",
-    "tag": "vorhabenkarte/v1.1.0",
-    "date": "2026-12-02T07:29:24Z",
+    "version": "1.1.1",
+    "tag": "vorhabenkarte/v1.1.1",
+    "date": "2026-12-06T20:58:19Z",
     "sources": {
-      "carma": "8fb821b20c8dec6f3d380e0005b9073dccbacb45",
-      "carma-wuppertal-collab": "cb1392fc594b6ee71a6637cf49296381f870439a"
+      "carma": "dd373ba58813ff885f1ee0b32e4966ed13d4efa3",
+      "carma-wuppertal-collab": "c157dc6faefcb2b8571f1a0650790623db070a12"
     }
   },
   "x-and-ride": {
