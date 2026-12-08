@@ -9,12 +9,12 @@
     }
   },
   "belis-desktop": {
-    "version": "0.10.2",
-    "tag": "belis-desktop/v0.10.2",
-    "date": "2026-10-15T14:34:17Z",
+    "version": "4.0.0",
+    "tag": "belis-desktop/v4.0.0",
+    "date": "2026-12-08T09:20:56Z",
     "sources": {
-      "carma": "b4edc5ecaac4cdc8771ec37be6ead87e19cb9646",
-      "carma-wuppertal-collab": "f197f6da532071e322372a34ca057139448dcbb6"
+      "carma": "f25a034f3735079f99ab151812245999d51cedf3",
+      "carma-wuppertal-collab": "c157dc6faefcb2b8571f1a0650790623db070a12"
     }
   },
   "bplan-auskunft": {
